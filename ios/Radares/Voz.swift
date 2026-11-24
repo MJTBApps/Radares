@@ -110,7 +110,7 @@ final class Voz: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
         guard !hablando else { return }
         hablando = true
         // El canal de llamadas del coche tarda en abrirse; sin esta espera se pierde el principio.
-        let espera = abrirSesion() ? (salida == .llamada ? 1.2 : 0.1) : 0.1
+        let espera = abrirSesion() ? (salida == .llamada && !enCarPlay ? 1.2 : 0.1) : 0.1
         DispatchQueue.main.asyncAfter(deadline: .now() + espera) { self.siguiente() }
     }
 
@@ -121,6 +121,11 @@ final class Voz: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
         let dir = carpeta.appendingPathComponent(String(id.dropFirst(VozDisponible.prefijoGrabada.count)))
         let urls = piezas.map { dir.appendingPathComponent($0 + ".mp3") }
         return urls.allSatisfy { FileManager.default.fileExists(atPath: $0.path) } ? urls : nil
+    }
+
+    /// El iPhone está conectado a CarPlay (con cable o sin él).
+    private var enCarPlay: Bool {
+        sesion.currentRoute.outputs.contains { $0.portType == .carAudio }
     }
 
     /// Activa la sesión de audio. Devuelve false si ha tenido que pasar al modo normal.
@@ -198,6 +203,11 @@ final class Voz: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
         case .altavoz:
             // Sin opciones de Bluetooth, «reproducir y grabar» no sale por el coche: va al altavoz.
             try sesion.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .duckOthers])
+        case .llamada where enCarPlay:
+            // En CarPlay el canal de llamada no se usa: el coche mezcla y la música tapa la voz.
+            // Como indicación de navegación, CarPlay baja la música, dice el aviso y la vuelve a subir.
+            try sesion.setCategory(.playback, mode: .voicePrompt,
+                                   options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
         case .llamada:
             // `allowBluetooth` es el perfil de manos libres (HFP), el mismo de las llamadas.
             try sesion.setCategory(.playAndRecord, mode: .default, options: [.allowBluetooth, .duckOthers])
