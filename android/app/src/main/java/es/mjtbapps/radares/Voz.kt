@@ -1,6 +1,8 @@
 package es.mjtbapps.radares
 
+import android.app.UiModeManager
 import android.content.Context
+import android.content.res.Configuration
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
@@ -29,6 +31,12 @@ class Voz(private val contexto: Context) {
     private var hablando = false
     private var foco: AudioFocusRequest? = null
     private var reproductor: MediaPlayer? = null
+    /** Salida de la tanda de avisos en curso (con Android Auto, la llamada pasa a multimedia). */
+    private var modo = Salida.ALTAVOZ
+
+    /** El móvil está conectado a Android Auto: el sistema entra en modo coche. */
+    private val enAndroidAuto: Boolean
+        get() = contexto.getSystemService(UiModeManager::class.java)?.currentModeType == Configuration.UI_MODE_TYPE_CAR
 
     init {
         tts = TextToSpeech(contexto) { estado ->
@@ -52,13 +60,16 @@ class Voz(private val contexto: Context) {
         cola.addLast(texto to piezas)
         if (hablando) return
         hablando = true
+        // En Android Auto el canal de llamada no se usa: el coche mezcla y la música tapa la voz.
+        // Como indicación de navegación, Android Auto baja la música, dice el aviso y la vuelve a subir.
+        modo = if (salida == Salida.LLAMADA && enAndroidAuto) Salida.MULTIMEDIA else salida
         val espera = abrir()
         hilo.postDelayed({ siguiente() }, espera)
     }
 
     private val atributos: AudioAttributes
         get() = AudioAttributes.Builder()
-            .setUsage(if (salida == Salida.MULTIMEDIA) AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE
+            .setUsage(if (modo == Salida.MULTIMEDIA) AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE
                       else AudioAttributes.USAGE_VOICE_COMMUNICATION)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
             .build()
@@ -69,7 +80,7 @@ class Voz(private val contexto: Context) {
             .setAudioAttributes(atributos).build()
         foco = f
         audio.requestAudioFocus(f)
-        return when (salida) {
+        return when (modo) {
             Salida.MULTIMEDIA -> 100
             Salida.ALTAVOZ -> {
                 audio.mode = AudioManager.MODE_IN_COMMUNICATION
@@ -144,7 +155,7 @@ class Voz(private val contexto: Context) {
 
     private fun cerrar() {
         hablando = false
-        if (salida != Salida.MULTIMEDIA) {
+        if (modo != Salida.MULTIMEDIA) {
             if (Build.VERSION.SDK_INT >= 31) audio.clearCommunicationDevice()
             @Suppress("DEPRECATION") audio.stopBluetoothSco()
             @Suppress("DEPRECATION") run { audio.isSpeakerphoneOn = false }
