@@ -35,8 +35,29 @@ final class Anuncios: NSObject, FullScreenContentDelegate {
         }
     }
 
+    /// Si hay que ofrecer el botón para cambiar el consentimiento (en Europa, sí).
+    static var hayOpcionesPrivacidad: Bool {
+        ConsentInformation.shared.privacyOptionsRequirementStatus == .required
+    }
+
+    static func opcionesPrivacidad() {
+        guard let raiz = raiz() else { return }
+        ConsentForm.presentPrivacyOptionsForm(from: raiz) { _ in }
+    }
+
+    /// En las versiones de desarrollo, los iPhone de prueba reciben anuncios de prueba: tocar
+    /// los reales desde tus propios móviles puede hacer que AdMob limite la cuenta.
+    /// El ID de cada iPhone sale en la consola de Xcode la primera vez.
+    static func pruebas() {
+        #if DEBUG
+        let movilesPrueba: [String] = []
+        MobileAds.shared.requestConfiguration.testDeviceIdentifiers = movilesPrueba
+        #endif
+    }
+
     private func cargarYMostrar(puede: @escaping () -> Bool) {
         if !iniciado {
+            Self.pruebas()
             MobileAds.shared.start(completionHandler: nil)
             iniciado = true
         }
@@ -87,6 +108,7 @@ struct BannerAnuncio: UIViewRepresentable {
         banner.adUnitID = Self.bloque
         banner.rootViewController = UIApplication.shared.connectedScenes
             .compactMap { ($0 as? UIWindowScene)?.windows.first { $0.isKeyWindow }?.rootViewController }.first
+        Anuncios.pruebas()
         MobileAds.shared.start(completionHandler: nil)
         let peticion = Request()
         let extras = Extras()

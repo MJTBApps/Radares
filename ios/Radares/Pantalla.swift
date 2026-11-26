@@ -305,6 +305,10 @@ struct Pantalla: View {
             Text("No avisa de radares móviles. Respeta siempre los límites.")
             Text("Datos: © colaboradores de OpenStreetMap (ODbL), Servei Català de Trànsit y DGT.")
             Link("Política de privacidad", destination: Enlaces.privacidad)
+            // Obligatorio en Europa (RGPD): poder cambiar el consentimiento de los anuncios.
+            if !modelo.premium && puedeAnuncios && Anuncios.hayOpcionesPrivacidad {
+                Button("Privacidad de los anuncios") { Anuncios.opcionesPrivacidad() }
+            }
         }
         .font(.footnote)
         .foregroundColor(.secondary)

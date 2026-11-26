@@ -10,6 +10,7 @@ import com.google.android.gms.ads.FullScreenContentCallback
 import com.google.android.gms.ads.LoadAdError
 import com.google.android.gms.ads.MobileAds
 import com.google.android.gms.ads.appopen.AppOpenAd
+import com.google.android.ump.ConsentInformation
 import com.google.android.ump.ConsentRequestParameters
 import com.google.android.ump.UserMessagingPlatform
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,6 +27,21 @@ object Anuncios {
     private var mostrando = false
     private var ultimo = 0L
 
+    /**
+     * En las versiones de desarrollo, los móviles de prueba reciben anuncios de prueba: tocar
+     * los reales desde tus propios móviles puede hacer que AdMob limite la cuenta.
+     * El ID de cada móvil sale en Logcat la primera vez («Use RequestConfiguration...»).
+     */
+    private val MOVILES_PRUEBA = listOf<String>()
+
+    fun pruebas(ctx: android.content.Context) {
+        if (ctx.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+        MobileAds.setRequestConfiguration(
+            com.google.android.gms.ads.RequestConfiguration.Builder()
+                .setTestDeviceIds(MOVILES_PRUEBA + com.google.android.gms.ads.AdRequest.DEVICE_ID_EMULATOR).build(),
+        )
+    }
+
     /** `puede` se vuelve a consultar justo antes de mostrarlo. */
     fun alAbrir(actividad: Activity, puede: () -> Boolean) {
         if (!puede() || mostrando) return
@@ -39,8 +55,18 @@ object Anuncios {
         }, { _ -> })
     }
 
+    /** Si hay que ofrecer el botón para cambiar el consentimiento (en Europa, sí). */
+    fun hayOpcionesPrivacidad(actividad: Activity): Boolean =
+        UserMessagingPlatform.getConsentInformation(actividad).privacyOptionsRequirementStatus ==
+            ConsentInformation.PrivacyOptionsRequirementStatus.REQUIRED
+
+    fun opcionesPrivacidad(actividad: Activity) {
+        UserMessagingPlatform.showPrivacyOptionsForm(actividad) { _ -> }
+    }
+
     private fun cargarYMostrar(actividad: Activity, puede: () -> Boolean) {
         if (!iniciado) {
+            pruebas(actividad)
             MobileAds.initialize(actividad.applicationContext)
             iniciado = true
         }
@@ -72,6 +98,7 @@ fun BannerAnuncio() {
     androidx.compose.ui.viewinterop.AndroidView(
         modifier = androidx.compose.ui.Modifier.fillMaxWidth(),
         factory = { ctx ->
+            Anuncios.pruebas(ctx)
             MobileAds.initialize(ctx.applicationContext)
             com.google.android.gms.ads.AdView(ctx).apply {
                 setAdSize(com.google.android.gms.ads.AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(ctx, anchoDp))

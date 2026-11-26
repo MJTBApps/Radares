@@ -106,7 +106,11 @@ class Principal : ComponentActivity() {
         Actualizacion.comprobar(this)
         // Espera a que la tienda confirme si hay Premium antes de decidir el anuncio.
         window.decorView.postDelayed({
-            Anuncios.alAbrir(this) { !ajustes.premium && (Estado.pantalla.value.kmh ?: 0) < 10 }
+            Anuncios.alAbrir(this) {
+                // Sin Premium, con la app abierta por el usuario y sin ir rápido (igual que en el iPhone).
+                val e = Estado.pantalla.value
+                !ajustes.premium && !e.sola && (e.kmh ?: 0) < 10
+            }
         }, 1500)
     }
 
@@ -347,6 +351,10 @@ class Principal : ComponentActivity() {
                 TextButton(onClick = {
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://mjtbapps.github.io/chivato-radar/privacidad.html")))
                 }) { Text("Política de privacidad") }
+                // Obligatorio en Europa (RGPD): poder cambiar el consentimiento de los anuncios.
+                if (!ajustes.premium && Anuncios.hayOpcionesPrivacidad(this@Principal)) TextButton(onClick = {
+                    Anuncios.opcionesPrivacidad(this@Principal)
+                }) { Text("Privacidad de los anuncios") }
             }
         }
     }

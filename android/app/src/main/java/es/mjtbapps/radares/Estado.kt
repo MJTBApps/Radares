@@ -27,6 +27,8 @@ data class Pantalla(
     val via: String? = null,
     val media: Int? = null,
     val ahorro: Boolean = false,
+    /** Ha empezado a vigilar sola en el coche: entonces no sale el anuncio al abrir. */
+    val sola: Boolean = false,
     val incidencias: Int? = null,
     val diario: List<String> = emptyList(),
 )

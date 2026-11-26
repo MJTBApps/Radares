@@ -77,7 +77,7 @@ class Vigilancia : Service(), LocationListener {
         voz.salida = salidaEfectiva()
         voz.voz = "sistema"
         precision(true)
-        Estado.pantalla.update { it.copy(activo = true) }
+        Estado.pantalla.update { it.copy(activo = true, sola = arrancadaSola) }
         Estado.anotar(if (arrancadaSola) "En coche: empiezo a vigilar $total radares." else "Vigilando $total radares.")
         hilo.post(vigilante)
         if (ajustes.avisosDGT) hilo.post(consultaDGT)
