@@ -92,10 +92,37 @@ class NucleoTest {
               <sit:cause><sit:causeType>accident</sit:causeType></sit:cause>
               <loc:to><loc:pointCoordinates><loc:latitude>40</loc:latitude><loc:longitude>-3</loc:longitude></loc:pointCoordinates></loc:to>
             </sit:situationRecord></sit:situation>
+            <sit:situation id="4"><sit:situationRecord id="r4">
+              <com:overallStartTime>2026-11-16T12:30:00.000+01:00</com:overallStartTime>
+              <sit:cause><sit:causeType>obstruction</sit:causeType></sit:cause>
+              <loc:tpegPointLocation><loc:tpegDirection>eastBound</loc:tpegDirection>
+                <loc:point><loc:pointCoordinates><loc:latitude>39.37</loc:latitude><loc:longitude>-0.42</loc:longitude></loc:pointCoordinates></loc:point>
+              </loc:tpegPointLocation>
+            </sit:situationRecord></sit:situation>
+            <sit:situation id="5"><sit:situationRecord id="r5">
+              <com:overallStartTime>2026-11-16T08:00:00.000+01:00</com:overallStartTime>
+              <sit:cause><sit:causeType>obstruction</sit:causeType></sit:cause>
+              <loc:tpegPointLocation><loc:tpegDirection>eastBound</loc:tpegDirection>
+                <loc:point><loc:pointCoordinates><loc:latitude>39.37</loc:latitude><loc:longitude>-0.42</loc:longitude></loc:pointCoordinates></loc:point>
+              </loc:tpegPointLocation>
+            </sit:situationRecord></sit:situation>
+            <sit:situation id="6"><sit:situationRecord id="r6">
+              <com:overallStartTime>2026-11-16T12:30:00.000+01:00</com:overallStartTime>
+              <sit:cause><sit:causeType>vehicleObstruction</sit:causeType></sit:cause>
+              <loc:tpegPointLocation><loc:tpegDirection>eastBound</loc:tpegDirection>
+                <loc:point><loc:pointCoordinates><loc:latitude>39.37</loc:latitude><loc:longitude>-0.42</loc:longitude></loc:pointCoordinates></loc:point>
+              </loc:tpegPointLocation>
+            </sit:situationRecord></sit:situation>
             </d2:payload>
         """.trimIndent()
         val ahora = OffsetDateTime.parse("2026-11-16T12:00:00Z").toEpochSecond().toDouble()
-        val lista = LectorIncidenciasDGT.leer(xml.byteInputStream(), ahora)
+        val todas = LectorIncidenciasDGT.leer(xml.byteInputStream(), ahora)
+        assertEquals(2, todas.size)
+        val o = todas.single { it.tipo == TipoIncidencia.OBSTACULO }
+        assertEquals("r4", o.id)
+        assertEquals(90.0, o.rumbo!!, 1e-9)
+        assertTrue(o.rumboAproximado)
+        val lista = todas.filter { it.tipo == TipoIncidencia.ACCIDENTE }
         assertEquals(1, lista.size)
         assertEquals("A-7", lista[0].via)
         assertEquals(41.61, lista[0].lat, 1e-9)
@@ -111,6 +138,22 @@ class NucleoTest {
         }
         assertEquals(1, avisos.size)
         assertEquals("Retención a 2 kilómetros.", Frases.texto(avisos[0]))
+
+        // Obstáculos con el sentido general: a 1 km y nunca los de la calzada contraria.
+        val m2 = MotorIncidencias()
+        m2.cambiar(listOf(
+            Incidencia("nuestro", TipoIncidencia.OBSTACULO, la, lo, 45.0, rumboAproximado = true),
+            Incidencia("contrario", TipoIncidencia.OBSTACULO, la, lo, 180.0, rumboAproximado = true)))
+        val avisos2 = ArrayList<Evento>()
+        s = 0.0
+        while (s < 6000) {
+            val (a, b) = Geo.avanzar(inicio.first, inicio.second, 0.0, s)
+            avisos2 += m2.procesar(Posicion(a, b, 25.0, 0.0, 5.0, s)); s += 25
+        }
+        assertEquals(1, avisos2.size)
+        val e = avisos2[0] as Evento.Incidencia
+        assertEquals("nuestro", e.incidencia.id)
+        assertTrue(e.distancia <= 1000)
     }
 
     @Test fun baseRealSeLee() {

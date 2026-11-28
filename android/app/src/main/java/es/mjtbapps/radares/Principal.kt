@@ -315,7 +315,7 @@ class Principal : ComponentActivity() {
                 }
                 HorizontalDivider()
                 Interruptor("Avisos de tráfico de la DGT",
-                    "Accidentes, retenciones y obstáculos en tu carretera, a unos 2 km.", dgt) { dgt = it; ajustes.avisosDGT = it }
+                    "Accidentes y retenciones a unos 2 km; obstáculos, a 1 km. Solo en tu sentido.", dgt) { dgt = it; ajustes.avisosDGT = it }
             }
 
             Tarjeta {

@@ -19,12 +19,24 @@ public enum TipoIncidencia: String, Codable, CaseIterable, Sendable {
         }
     }
 
-    /// Horas tras las que se descarta: la DGT deja activas incidencias de hace meses.
+    /// Horas tras las que se descarta: la DGT tarda en cerrar las incidencias (o no las cierra).
+    /// Los objetos en la calzada llegan casi todos del 112 y se retiran en minutos, pero siguen
+    /// «activos» horas o días.
     var horasValidez: Double {
         switch self {
+        case .obstaculo: return 2
+        case .accidente, .vehiculo: return 4
         case .retencion: return 6
-        case .accidente, .vehiculo: return 12
-        case .obstaculo, .meteo: return 24
+        case .meteo: return 24
+        }
+    }
+
+    /// Distancia a la que se avisa (metros). Una retención o un accidente piden frenar con tiempo;
+    /// un objeto o un coche en el arcén, avisado a 2 km, ya se ha olvidado al llegar.
+    public var distanciaAviso: Double {
+        switch self {
+        case .accidente, .retencion, .meteo: return 2_000
+        case .obstaculo, .vehiculo: return 1_000
         }
     }
 }
@@ -38,16 +50,20 @@ public struct Incidencia: Identifiable, Equatable, Sendable {
     public let lon: Double
     /// Sentido afectado (grados desde el norte). Sin dato = los dos.
     public let rumbo: Double?
+    /// true = el sentido es el general de la DGT («hacia el este»), no el del tramo: solo vale
+    /// para descartar la calzada contraria.
+    public let rumboAproximado: Bool
     public let via: String?
     public let inicio: Date?
 
     public init(id: String, tipo: TipoIncidencia, lat: Double, lon: Double, rumbo: Double? = nil,
-                via: String? = nil, inicio: Date? = nil) {
+                rumboAproximado: Bool = false, via: String? = nil, inicio: Date? = nil) {
         self.id = id
         self.tipo = tipo
         self.lat = lat
         self.lon = lon
         self.rumbo = rumbo
+        self.rumboAproximado = rumboAproximado
         self.via = via
         self.inicio = inicio
     }
@@ -96,6 +112,13 @@ public final class LectorIncidenciasDGT: NSObject, XMLParserDelegate {
         let f = ISO8601DateFormatter()
         return f.date(from: s)
     }
+
+    /// Rumbo de cada sentido de la DGT. Comparado con el de los tramos que traen principio y fin,
+    /// cae a menos de 100° en el 99 % de los casos.
+    static let rumbosDGT: [String: Double] = [
+        "northBound": 0, "northEastBound": 45, "eastBound": 90, "southEastBound": 135,
+        "southBound": 180, "southWestBound": 225, "westBound": 270, "northWestBound": 315,
+    ]
 
     private static func local(_ nombre: String) -> String {
         nombre.split(separator: ":").last.map(String.init) ?? nombre
@@ -159,22 +182,26 @@ public final class LectorIncidenciasDGT: NSObject, XMLParserDelegate {
         if let inicio, ahora.timeIntervalSince(inicio) > tipo.horasValidez * 3600 { return }
         guard let punto = desde ?? hasta else { return }
         var rumbo: Double?
+        var aproximado = false
         if sentido != "unknown", sentido != "bothWays", let d = desde, let h = hasta,
            Geo.distancia(d.0, d.1, h.0, h.1) > 30 {
             rumbo = Geo.rumbo(d.0, d.1, h.0, h.1)
+        } else if let r = Self.rumbosDGT[sentido] {
+            // La mayoría llegan como un punto suelto: sin el sentido general avisaría también
+            // de lo que hay en la calzada contraria de la autovía.
+            rumbo = r
+            aproximado = true
         }
-        // Hay cientos de vehículos detenidos y casi ninguno trae el sentido: sin él avisaría
-        // también de los del otro lado de la autovía.
-        if tipo == .vehiculo && rumbo == nil { return }
+        // Hay cientos de vehículos detenidos (balizas V16) y casi ninguno trae tramo:
+        // solo se avisa de los que lo traen.
+        if tipo == .vehiculo && (rumbo == nil || aproximado) { return }
         salida.append(Incidencia(id: id, tipo: tipo, lat: punto.0, lon: punto.1, rumbo: rumbo,
-                                 via: via, inicio: inicio))
+                                 rumboAproximado: aproximado, via: via, inicio: inicio))
     }
 }
 
-/// Decide cuándo avisar de una incidencia: delante, en nuestro sentido y a unos 2 km.
+/// Decide cuándo avisar de una incidencia: delante, en nuestro sentido y a la distancia de su tipo.
 public final class MotorIncidencias {
-    /// Distancia a la que se avisa (metros).
-    public var distanciaAviso = 2_000.0
     /// No se avisa por debajo de esta velocidad (m/s): en un atasco no aporta nada.
     public var velocidadMinima = 8.0
 
@@ -196,10 +223,10 @@ public final class MotorIncidencias {
         var eventos: [Evento] = []
         for i in incidencias where !avisadas.contains(i.id) {
             let d = Geo.distancia(p.lat, p.lon, i.lat, i.lon)
-            guard d <= distanciaAviso, d >= 150 else { continue }
+            guard d <= i.tipo.distanciaAviso, d >= 150 else { continue }
             let giro = Geo.diferencia(p.rumbo, Geo.rumbo(p.lat, p.lon, i.lat, i.lon)) * .pi / 180
             guard d * cos(giro) > 0, abs(d * sin(giro)) <= max(80, 0.15 * d) else { continue }
-            if let sentido = i.rumbo, abs(Geo.diferencia(p.rumbo, sentido)) > 60 { continue }
+            if let sentido = i.rumbo, abs(Geo.diferencia(p.rumbo, sentido)) > (i.rumboAproximado ? 100 : 60) { continue }
             avisadas.insert(i.id)
             eventos.append(.incidencia(i, distancia: d))
         }

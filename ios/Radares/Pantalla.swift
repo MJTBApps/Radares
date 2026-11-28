@@ -282,7 +282,7 @@ struct Pantalla: View {
             interruptor("Empezar al abrir la app", "Vigila nada más abrirla, sin pulsar Empezar.", $modelo.empezarAlAbrir)
             Divider()
             interruptor("Avisos de tráfico de la DGT",
-                        "Accidentes, retenciones y obstáculos en tu carretera, a unos 2 km.", $modelo.avisosDGT)
+                        "Accidentes y retenciones a unos 2 km; obstáculos, a 1 km. Solo en tu sentido.", $modelo.avisosDGT)
             Divider()
             interruptor("Aviso en la pantalla de bloqueo",
                         "El próximo radar en la pantalla de bloqueo y en la isla dinámica.", $modelo.pantallaBloqueo)

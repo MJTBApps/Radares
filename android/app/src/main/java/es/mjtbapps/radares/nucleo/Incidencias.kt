@@ -11,12 +11,17 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
 
-enum class TipoIncidencia(val clave: String, val nombre: String, val horasValidez: Double) {
-    ACCIDENTE("accidente", "Accidente", 12.0),
-    VEHICULO("vehiculo", "Vehículo detenido", 12.0),
-    OBSTACULO("obstaculo", "Obstáculo en la calzada", 24.0),
-    RETENCION("retencion", "Retención", 6.0),
-    METEO("meteo", "Tiempo adverso", 24.0),
+/**
+ * `horasValidez`: la DGT tarda en cerrar las incidencias; los objetos en la calzada llegan casi todos
+ * del 112, se retiran en minutos y siguen «activos» horas. `distanciaAviso` (m): un objeto o un coche
+ * en el arcén, avisado a 2 km, ya se ha olvidado al llegar.
+ */
+enum class TipoIncidencia(val clave: String, val nombre: String, val horasValidez: Double, val distanciaAviso: Double) {
+    ACCIDENTE("accidente", "Accidente", 4.0, 2_000.0),
+    VEHICULO("vehiculo", "Vehículo detenido", 4.0, 1_000.0),
+    OBSTACULO("obstaculo", "Obstáculo en la calzada", 2.0, 1_000.0),
+    RETENCION("retencion", "Retención", 6.0, 2_000.0),
+    METEO("meteo", "Tiempo adverso", 24.0, 2_000.0),
 }
 
 data class Incidencia(
@@ -25,6 +30,8 @@ data class Incidencia(
     val lat: Double,
     val lon: Double,
     val rumbo: Double? = null,
+    /** true = sentido general de la DGT («hacia el este»): solo vale para descartar la calzada contraria. */
+    val rumboAproximado: Boolean = false,
     val via: String? = null,
     /** Segundos desde 1970. */
     val inicio: Double? = null,
@@ -32,6 +39,12 @@ data class Incidencia(
 
 object LectorIncidenciasDGT {
     const val DIRECCION = "https://nap.dgt.es/datex2/v3/dgt/SituationPublication/datex2_v37.xml"
+
+    /** Rumbo de cada sentido de la DGT: cae a menos de 100° del del tramo en el 99 % de los casos. */
+    val rumbosDGT = mapOf(
+        "northBound" to 0.0, "northEastBound" to 45.0, "eastBound" to 90.0, "southEastBound" to 135.0,
+        "southBound" to 180.0, "southWestBound" to 225.0, "westBound" to 270.0, "northWestBound" to 315.0,
+    )
 
     /** `ahora` en segundos desde 1970. */
     fun leer(datos: InputStream, ahora: Double = System.currentTimeMillis() / 1000.0): List<Incidencia> {
@@ -95,13 +108,18 @@ object LectorIncidenciasDGT {
                 inicio?.let { if (ahora - it > tipo.horasValidez * 3600) return }
                 val punto = desde ?: hasta ?: return
                 var rumbo: Double? = null
+                var aproximado = false
                 val d = desde; val h = hasta
                 if (sentido != "unknown" && sentido != "bothWays" && d != null && h != null &&
                     Geo.distancia(d.first, d.second, h.first, h.second) > 30) {
                     rumbo = Geo.rumbo(d.first, d.second, h.first, h.second)
+                } else rumbosDGT[sentido]?.let {
+                    // Punto suelto: sin el sentido general avisaría de la calzada contraria.
+                    rumbo = it; aproximado = true
                 }
-                if (tipo == TipoIncidencia.VEHICULO && rumbo == null) return
-                salida += Incidencia(id, tipo, punto.first, punto.second, rumbo, via, inicio)
+                // Balizas V16: cientos y casi ninguna con tramo; solo las que lo traen.
+                if (tipo == TipoIncidencia.VEHICULO && (rumbo == null || aproximado)) return
+                salida += Incidencia(id, tipo, punto.first, punto.second, rumbo, aproximado, via, inicio)
             }
         }
         SAXParserFactory.newInstance().newSAXParser().parse(datos, manejador)
@@ -110,7 +128,6 @@ object LectorIncidenciasDGT {
 }
 
 class MotorIncidencias {
-    var distanciaAviso = 2_000.0
     var velocidadMinima = 8.0
     var incidencias: List<Incidencia> = emptyList(); private set
     private val avisadas = HashSet<String>()
@@ -128,11 +145,11 @@ class MotorIncidencias {
         for (i in incidencias) {
             if (i.id in avisadas) continue
             val d = Geo.distancia(p.lat, p.lon, i.lat, i.lon)
-            if (d > distanciaAviso || d < 150) continue
+            if (d > i.tipo.distanciaAviso || d < 150) continue
             val giro = Math.toRadians(Geo.diferencia(p.rumbo, Geo.rumbo(p.lat, p.lon, i.lat, i.lon)))
             if (d * cos(giro) <= 0 || abs(d * sin(giro)) > max(80.0, 0.15 * d)) continue
             val sentido = i.rumbo
-            if (sentido != null && abs(Geo.diferencia(p.rumbo, sentido)) > 60) continue
+            if (sentido != null && abs(Geo.diferencia(p.rumbo, sentido)) > (if (i.rumboAproximado) 100.0 else 60.0)) continue
             avisadas += i.id
             eventos += Evento.Incidencia(i, d)
         }

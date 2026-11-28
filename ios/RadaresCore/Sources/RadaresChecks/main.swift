@@ -186,11 +186,37 @@ do {
       <sit:cause><sit:causeType>roadMaintenance</sit:causeType></sit:cause>
       <sit:locationReference><loc:tpegLinearLocation><loc:to><loc:pointCoordinates><loc:latitude>40</loc:latitude><loc:longitude>-3</loc:longitude></loc:pointCoordinates></loc:to></loc:tpegLinearLocation></sit:locationReference>
     </sit:situationRecord></sit:situation>
+    <sit:situation id="4"><sit:situationRecord id="r4">
+      <sit:validity><com:validityTimeSpecification><com:overallStartTime>2026-11-16T12:30:00.000+01:00</com:overallStartTime></com:validityTimeSpecification></sit:validity>
+      <sit:cause><sit:causeType>obstruction</sit:causeType></sit:cause>
+      <sit:locationReference><loc:tpegPointLocation><loc:tpegDirection>eastBound</loc:tpegDirection>
+        <loc:point><loc:pointCoordinates><loc:latitude>39.37</loc:latitude><loc:longitude>-0.42</loc:longitude></loc:pointCoordinates></loc:point>
+      </loc:tpegPointLocation></sit:locationReference>
+    </sit:situationRecord></sit:situation>
+    <sit:situation id="5"><sit:situationRecord id="r5">
+      <sit:validity><com:validityTimeSpecification><com:overallStartTime>2026-11-16T08:00:00.000+01:00</com:overallStartTime></com:validityTimeSpecification></sit:validity>
+      <sit:cause><sit:causeType>obstruction</sit:causeType></sit:cause>
+      <sit:locationReference><loc:tpegPointLocation><loc:tpegDirection>eastBound</loc:tpegDirection>
+        <loc:point><loc:pointCoordinates><loc:latitude>39.37</loc:latitude><loc:longitude>-0.42</loc:longitude></loc:pointCoordinates></loc:point>
+      </loc:tpegPointLocation></sit:locationReference>
+    </sit:situationRecord></sit:situation>
+    <sit:situation id="6"><sit:situationRecord id="r6">
+      <sit:validity><com:validityTimeSpecification><com:overallStartTime>2026-11-16T12:30:00.000+01:00</com:overallStartTime></com:validityTimeSpecification></sit:validity>
+      <sit:cause><sit:causeType>vehicleObstruction</sit:causeType></sit:cause>
+      <sit:locationReference><loc:tpegPointLocation><loc:tpegDirection>eastBound</loc:tpegDirection>
+        <loc:point><loc:pointCoordinates><loc:latitude>39.37</loc:latitude><loc:longitude>-0.42</loc:longitude></loc:pointCoordinates></loc:point>
+      </loc:tpegPointLocation></sit:locationReference>
+    </sit:situationRecord></sit:situation>
     </d2:payload>
     """
     let ahora = ISO8601DateFormatter().date(from: "2026-11-16T12:00:00Z")!
-    let lista = LectorIncidenciasDGT.leer(Data(xml.utf8), ahora: ahora)
-    comprobar(lista.count == 1, "solo queda el accidente reciente (hay \(lista.count))")
+    let todas = LectorIncidenciasDGT.leer(Data(xml.utf8), ahora: ahora)
+    comprobar(todas.count == 2, "quedan el accidente y el obstáculo recientes (hay \(todas.count))")
+    if let o = todas.first(where: { $0.tipo == .obstaculo }) {
+        comprobar(o.id == "r4", "el obstáculo de hace 5 h se descarta y el vehículo sin tramo también")
+        comprobar(o.rumbo == 90 && o.rumboAproximado, "un punto suelto toma el sentido general de la DGT")
+    } else { comprobar(false, "falta el obstáculo reciente") }
+    let lista = todas.filter { $0.tipo == .accidente }
     if let i = lista.first {
         comprobar(i.tipo == .accidente && i.via == "A-7", "tipo y carretera")
         comprobar(abs(i.lat - 41.61) < 1e-9, "el punto es el inicio («from»)")
@@ -212,6 +238,22 @@ do {
     if let (e, recorrido) = avisos.first, case let .incidencia(i, d) = e {
         comprobar(i.id == "x" && d <= 2_000 && recorrido >= 2_950, "a unos 2 km (\(Int(d)) m)")
         comprobar(Frases.texto(e) == "Retención a 2 kilómetros.", "frase: \(Frases.texto(e))")
+    }
+
+    // Obstáculos con el sentido general: a 1 km, y nunca los de la calzada contraria.
+    let motor2 = MotorIncidencias()
+    motor2.cambiar([Incidencia(id: "nuestro", tipo: .obstaculo, lat: delante.lat, lon: delante.lon, rumbo: 45, rumboAproximado: true),
+                    Incidencia(id: "contrario", tipo: .obstaculo, lat: delante.lat, lon: delante.lon, rumbo: 180, rumboAproximado: true)])
+    var avisos2: [(Evento, Double)] = []
+    s = 0
+    while s < 6_000 {
+        let q = Geo.avanzar(inicio.lat, inicio.lon, rumbo: 0, metros: s)
+        for e in motor2.procesar(Posicion(lat: q.lat, lon: q.lon, velocidad: 25, rumbo: 0, precision: 5, instante: s)) { avisos2.append((e, s)) }
+        s += 25
+    }
+    comprobar(avisos2.count == 1, "obstáculos: uno solo, el de nuestro sentido (hay \(avisos2.count))")
+    if let (e, recorrido) = avisos2.first, case let .incidencia(i, d) = e {
+        comprobar(i.id == "nuestro" && d <= 1_000 && recorrido >= 3_950, "obstáculo a 1 km (\(Int(d)) m)")
     }
 }
 
