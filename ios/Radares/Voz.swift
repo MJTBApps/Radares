@@ -110,7 +110,8 @@ final class Voz: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
         guard !hablando else { return }
         hablando = true
         // El canal de llamadas del coche tarda en abrirse; sin esta espera se pierde el principio.
-        let espera = abrirSesion() ? (salida == .llamada && !enCarPlay ? 1.2 : 0.1) : 0.1
+        // En CarPlay se espera un poco a que la app de música se haya pausado del todo.
+        let espera = abrirSesion() ? (enCarPlay ? 0.5 : salida == .llamada ? 1.2 : 0.1) : 0.1
         DispatchQueue.main.asyncAfter(deadline: .now() + espera) { self.siguiente() }
     }
 
@@ -137,7 +138,7 @@ final class Voz: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
         } catch {
             alFallar?("Sonido «\(salida.titulo)»: \(error.localizedDescription). Pruebo el modo normal.")
             do {
-                try preparar(.multimedia)
+                try preparar(.multimedia, respaldo: true)  // si no deja pausar, al menos baja la música
                 try sesion.setActive(true)
             } catch {
                 alFallar?("Sonido normal: \(error.localizedDescription)")
@@ -198,16 +199,19 @@ final class Voz: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
 
     /// Todas las opciones llevan `duckOthers`: baja el sonido de otras apps del iPhone mientras
     /// habla y, al ser una sesión que se mezcla, iOS deja activarla con la app en segundo plano.
-    private func preparar(_ modo: SalidaVoz) throws {
+    private func preparar(_ modo: SalidaVoz, respaldo: Bool = false) throws {
+        if enCarPlay && !respaldo {
+            // En CarPlay bajar la música no basta: muchos coches la vuelven a subir o la mezclan
+            // y tapa el aviso. Una sesión que no se mezcla PAUSA la música (Spotify, Apple Music…)
+            // mientras habla; al soltarla con `notifyOthersOnDeactivation` la música sigue sola.
+            // Se puede activar en segundo plano porque la app tiene el modo de fondo «audio».
+            try sesion.setCategory(.playback, mode: .voicePrompt, options: [])
+            return
+        }
         switch modo {
         case .altavoz:
             // Sin opciones de Bluetooth, «reproducir y grabar» no sale por el coche: va al altavoz.
             try sesion.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .duckOthers])
-        case .llamada where enCarPlay:
-            // En CarPlay el canal de llamada no se usa: el coche mezcla y la música tapa la voz.
-            // Como indicación de navegación, CarPlay baja la música, dice el aviso y la vuelve a subir.
-            try sesion.setCategory(.playback, mode: .voicePrompt,
-                                   options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
         case .llamada:
             // `allowBluetooth` es el perfil de manos libres (HFP), el mismo de las llamadas.
             try sesion.setCategory(.playAndRecord, mode: .default, options: [.allowBluetooth, .duckOthers])
