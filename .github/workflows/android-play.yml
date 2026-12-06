@@ -1,0 +1,55 @@
+name: Chivato - Subir Android a Google Play
+
+# Sube a Google Play el paquete (.aab) de la última compilación correcta de «Chivato - Compilar
+# Android» en main. Se lanza a mano («Run workflow»). La clave de la cuenta de servicio
+# subidas-play (proyecto de Google Cloud «Subidas Google Play») está en el secreto PLAY_SERVICE_ACCOUNT_JSON.
+on:
+  workflow_dispatch:
+    inputs:
+      via:
+        description: "Vía de Google Play (alpha = prueba cerrada, internal, production)"
+        default: alpha
+        required: true
+      estado:
+        description: "completed = publicar ya; draft = dejarla como borrador en Play Console"
+        default: completed
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: chivato-play
+  cancel-in-progress: false
+
+jobs:
+  subir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Buscar la última compilación correcta
+        id: compilacion
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ID=$(gh run list -R "$GITHUB_REPOSITORY" --workflow android-compilar.yml --branch main \
+                 --status success -L 1 --json databaseId -q '.[0].databaseId')
+          [ -n "$ID" ] || { echo "::error::No hay ninguna compilación correcta de Android"; exit 1; }
+          echo "id=$ID" >> "$GITHUB_OUTPUT"
+          echo "Compilación $ID"
+      - name: Descargar el paquete (.aab)
+        uses: actions/download-artifact@v4
+        with:
+          name: chivato-radar-google-play
+          path: paquete
+          run-id: ${{ steps.compilacion.outputs.id }}
+          github-token: ${{ github.token }}
+      - name: Subir a Google Play
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: es.mjtbapps.radares
+          releaseFiles: paquete/*.aab
+          track: ${{ inputs.via }}
+          status: ${{ inputs.estado }}
