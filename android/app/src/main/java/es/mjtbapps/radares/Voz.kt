@@ -33,6 +33,8 @@ class Voz(private val contexto: Context) {
     private var reproductor: MediaPlayer? = null
     /** Salida de la tanda de avisos en curso (con Android Auto, la llamada pasa a multimedia). */
     private var modo = Salida.ALTAVOZ
+    /** Con Android Auto la música se pausa durante el aviso en vez de bajar. */
+    private var pausar = false
 
     /** El móvil está conectado a Android Auto: el sistema entra en modo coche. */
     private val enAndroidAuto: Boolean
@@ -60,9 +62,10 @@ class Voz(private val contexto: Context) {
         cola.addLast(texto to piezas)
         if (hablando) return
         hablando = true
-        // En Android Auto el canal de llamada no se usa: el coche mezcla y la música tapa la voz.
-        // Como indicación de navegación, Android Auto baja la música, dice el aviso y la vuelve a subir.
-        modo = if (salida == Salida.LLAMADA && enAndroidAuto) Salida.MULTIMEDIA else salida
+        // En Android Auto el aviso siempre va como indicación de navegación y PAUSA la música:
+        // bajarla no basta, muchos coches la vuelven a subir o la mezclan y tapa la voz.
+        pausar = enAndroidAuto
+        modo = if (pausar) Salida.MULTIMEDIA else salida
         val espera = abrir()
         hilo.postDelayed({ siguiente() }, espera)
     }
@@ -76,12 +79,15 @@ class Voz(private val contexto: Context) {
 
     /** Pide el foco de audio (la música baja) y prepara la ruta. Devuelve la espera en ms. */
     private fun abrir(): Long {
-        val f = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+        // GAIN_TRANSIENT hace que la app de música se pause y siga sola al soltar el foco.
+        val f = AudioFocusRequest.Builder(
+            if (pausar) AudioManager.AUDIOFOCUS_GAIN_TRANSIENT else AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
             .setAudioAttributes(atributos).build()
         foco = f
         audio.requestAudioFocus(f)
         return when (modo) {
-            Salida.MULTIMEDIA -> 100
+            // Medio segundo para que la música esté ya parada cuando empieza a hablar.
+            Salida.MULTIMEDIA -> if (pausar) 500 else 100
             Salida.ALTAVOZ -> {
                 audio.mode = AudioManager.MODE_IN_COMMUNICATION
                 dispositivo(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)

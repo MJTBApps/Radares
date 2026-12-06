@@ -17,7 +17,7 @@ android {
         targetSdk = 36
         // Google Play exige un número nuevo en cada subida: lo pone GitHub (número de ejecución).
         versionCode = (project.findProperty("codigoVersion") as String?)?.toIntOrNull() ?: 1
-        versionName = "1.0.2"
+        versionName = "1.0.3"
     }
 
     // radares.json y las carpetas de voces (lucia/, pablo/…) quedan en la raíz de assets.
