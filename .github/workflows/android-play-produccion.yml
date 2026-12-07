@@ -1,0 +1,74 @@
+name: Chivato - Pasar Android a producción
+
+# Pasa a producción la versión que hay en la prueba cerrada (alpha) de Google Play, sin
+# volver a subirla. Se intenta solo cada día a las 10:00 (hora de España) hasta que Google
+# apruebe el acceso a producción; cuando la versión ya está en producción no hace nada.
+# También se puede lanzar a mano («Run workflow»). Usa el secreto PLAY_SERVICE_ACCOUNT_JSON.
+on:
+  schedule:
+    - cron: "0 9 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chivato-play
+  cancel-in-progress: false
+
+jobs:
+  promover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Instalar google-auth
+        run: pip install --quiet google-auth requests
+      - name: Pasar de prueba cerrada a producción
+        env:
+          CLAVE: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        shell: python
+        run: |
+          import json, os, sys
+          from google.oauth2 import service_account
+          from google.auth.transport.requests import AuthorizedSession
+
+          PAQUETE = "es.mjtbapps.radares"
+          cred = service_account.Credentials.from_service_account_info(
+              json.loads(os.environ["CLAVE"]),
+              scopes=["https://www.googleapis.com/auth/androidpublisher"])
+          s = AuthorizedSession(cred)
+          base = f"https://androidpublisher.googleapis.com/androidpublisher/v3/applications/{PAQUETE}/edits"
+
+          def ok(r):
+              if r.status_code >= 300:
+                  print(f"::error::{r.status_code} {r.text}")
+                  sys.exit(1)
+              return r.json()
+
+          edit = ok(s.post(base))["id"]
+          pista = lambda t: ok(s.get(f"{base}/{edit}/tracks/{t}"))
+
+          alpha = [r for r in pista("alpha").get("releases", []) if r.get("status") == "completed"]
+          if not alpha:
+              print("::warning::No hay ninguna versión publicada en la prueba cerrada"); sys.exit(0)
+          version = alpha[0]
+          codigos = version["versionCodes"]
+          prod = pista("production").get("releases", [])
+          if any(set(codigos) <= set(r.get("versionCodes", [])) for r in prod):
+              print(f"La versión {version.get('name')} ({codigos}) ya está en producción: nada que hacer.")
+              sys.exit(0)
+
+          nueva = {"name": version.get("name"), "versionCodes": codigos, "status": "completed"}
+          if version.get("releaseNotes"):
+              nueva["releaseNotes"] = version["releaseNotes"]
+          r = s.put(f"{base}/{edit}/tracks/production", json={"track": "production", "releases": [nueva]})
+          if r.status_code >= 300:
+              # Sin acceso a producción todavía: se vuelve a intentar mañana.
+              print(f"::warning::Aún no se puede publicar en producción ({r.status_code}): {r.text[:300]}")
+              s.delete(f"{base}/{edit}")
+              sys.exit(0)
+          r = s.post(f"{base}/{edit}:commit")
+          if r.status_code >= 300:
+              print(f"::warning::Google no deja publicar en producción todavía ({r.status_code}): {r.text[:300]}")
+              sys.exit(0)
+          print(f"Versión {version.get('name')} ({codigos}) enviada a producción.")
