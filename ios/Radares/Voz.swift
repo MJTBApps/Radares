@@ -112,7 +112,23 @@ final class Voz: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
         // El canal de llamadas del coche tarda en abrirse; sin esta espera se pierde el principio.
         // En CarPlay se espera un poco a que la app de música se haya pausado del todo.
         let espera = abrirSesion() ? (enCarPlay ? 0.5 : salida == .llamada ? 1.2 : 0.1) : 0.1
-        DispatchQueue.main.asyncAfter(deadline: .now() + espera) { self.siguiente() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + espera) {
+            self.bajarSiSigueSonando()
+            self.siguiente()
+        }
+    }
+
+    /// Hay apps de música (DEMUS, por ejemplo) que se mezclan con las demás y no se dejan
+    /// pausar: siguen sonando al mismo volumen y tapan el aviso. Si después de pedir la pausa
+    /// sigue sonando otra app, se pasa a bajarle el volumen mientras dura el aviso.
+    private func bajarSiSigueSonando() {
+        guard enCarPlay, sesion.isOtherAudioPlaying else { return }
+        do {
+            try preparar(.multimedia, respaldo: true)
+            try sesion.setActive(true)
+        } catch {
+            alFallar?("No he podido bajar la música: \(error.localizedDescription)")
+        }
     }
 
     /// URLs de los audios de la voz grabada elegida, o nil si falta alguno.
