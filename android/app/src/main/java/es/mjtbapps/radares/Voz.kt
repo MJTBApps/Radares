@@ -33,7 +33,7 @@ class Voz(private val contexto: Context) {
     private var reproductor: MediaPlayer? = null
     /** Salida de la tanda de avisos en curso (con Android Auto, la llamada pasa a multimedia). */
     private var modo = Salida.ALTAVOZ
-    /** Con Android Auto la música se pausa durante el aviso en vez de bajar. */
+    /** La música se pausa durante el aviso en vez de bajar. */
     private var pausar = false
 
     /** El móvil está conectado a Android Auto: el sistema entra en modo coche. */
@@ -62,10 +62,11 @@ class Voz(private val contexto: Context) {
         cola.addLast(texto to piezas)
         if (hablando) return
         hablando = true
-        // En Android Auto el aviso siempre va como indicación de navegación y PAUSA la música:
-        // bajarla no basta, muchos coches la vuelven a subir o la mezclan y tapa la voz.
-        pausar = enAndroidAuto
-        modo = if (pausar) Salida.MULTIMEDIA else salida
+        // El aviso siempre PAUSA la música: bajarla no basta, muchos coches (Android Auto, Tesla
+        // por Bluetooth…) la vuelven a subir o la mezclan con la llamada y tapa la voz.
+        // En Android Auto, además, va como indicación de navegación.
+        pausar = true
+        modo = if (enAndroidAuto) Salida.MULTIMEDIA else salida
         val espera = abrir()
         hilo.postDelayed({ siguiente() }, espera)
     }
@@ -87,11 +88,11 @@ class Voz(private val contexto: Context) {
         audio.requestAudioFocus(f)
         return when (modo) {
             // Medio segundo para que la música esté ya parada cuando empieza a hablar.
-            Salida.MULTIMEDIA -> if (pausar) 500 else 100
+            Salida.MULTIMEDIA -> 500
             Salida.ALTAVOZ -> {
                 audio.mode = AudioManager.MODE_IN_COMMUNICATION
                 dispositivo(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
-                150
+                500
             }
             Salida.LLAMADA -> {
                 audio.mode = AudioManager.MODE_IN_COMMUNICATION

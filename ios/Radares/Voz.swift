@@ -111,7 +111,8 @@ final class Voz: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
         hablando = true
         // El canal de llamadas del coche tarda en abrirse; sin esta espera se pierde el principio.
         // En CarPlay se espera un poco a que la app de música se haya pausado del todo.
-        let espera = abrirSesion() ? (enCarPlay ? 0.5 : salida == .llamada ? 1.2 : 0.1) : 0.1
+        // Medio segundo como mínimo para que la música esté ya pausada cuando empieza a hablar.
+        let espera = abrirSesion() ? (salida == .llamada && !enCarPlay ? 1.2 : 0.5) : 0.1
         DispatchQueue.main.asyncAfter(deadline: .now() + espera) {
             self.bajarSiSigueSonando()
             self.siguiente()
@@ -119,12 +120,13 @@ final class Voz: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
     }
 
     /// Hay apps de música (DEMUS, por ejemplo) que se mezclan con las demás y no se dejan
-    /// pausar: siguen sonando al mismo volumen y tapan el aviso. Si después de pedir la pausa
+    /// pausar: siguen sonando al mismo volumen y tapan el aviso (en CarPlay y por Bluetooth, como
+    /// en el Tesla). Si después de pedir la pausa
     /// sigue sonando otra app, se pasa a bajarle el volumen mientras dura el aviso.
     private func bajarSiSigueSonando() {
-        guard enCarPlay, sesion.isOtherAudioPlaying else { return }
+        guard sesion.isOtherAudioPlaying else { return }
         do {
-            try preparar(.multimedia, respaldo: true)
+            try preparar(enCarPlay ? .multimedia : salida, respaldo: true)
             try sesion.setActive(true)
         } catch {
             alFallar?("No he podido bajar la música: \(error.localizedDescription)")
@@ -213,9 +215,13 @@ final class Voz: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
         DispatchQueue.main.async { self.siguiente() }
     }
 
-    /// Todas las opciones llevan `duckOthers`: baja el sonido de otras apps del iPhone mientras
-    /// habla y, al ser una sesión que se mezcla, iOS deja activarla con la app en segundo plano.
+    /// Normalmente la sesión NO se mezcla: así la música del iPhone (Spotify, Apple Music…) se PAUSA
+    /// mientras habla y, al soltarla con `notifyOthersOnDeactivation`, sigue sola. Sin esto, en coches
+    /// sin CarPlay (Tesla, por Bluetooth) el aviso entraba como llamada con la música sonando debajo.
+    /// Se puede activar en segundo plano porque la app tiene el modo de fondo «audio».
+    /// Con `respaldo` (apps que no se dejan pausar) se usa `duckOthers` para bajarlas.
     private func preparar(_ modo: SalidaVoz, respaldo: Bool = false) throws {
+        let bajar: AVAudioSession.CategoryOptions = respaldo ? [.duckOthers] : []
         if enCarPlay && !respaldo {
             // En CarPlay bajar la música no basta: muchos coches la vuelven a subir o la mezclan
             // y tapa el aviso. Una sesión que no se mezcla PAUSA la música (Spotify, Apple Music…)
@@ -227,12 +233,12 @@ final class Voz: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
         switch modo {
         case .altavoz:
             // Sin opciones de Bluetooth, «reproducir y grabar» no sale por el coche: va al altavoz.
-            try sesion.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .duckOthers])
+            try sesion.setCategory(.playAndRecord, mode: .default, options: bajar.union(.defaultToSpeaker))
         case .llamada:
             // `allowBluetooth` es el perfil de manos libres (HFP), el mismo de las llamadas.
-            try sesion.setCategory(.playAndRecord, mode: .default, options: [.allowBluetooth, .duckOthers])
+            try sesion.setCategory(.playAndRecord, mode: .default, options: bajar.union(.allowBluetooth))
         case .multimedia:
-            try sesion.setCategory(.playback, mode: .voicePrompt, options: [.duckOthers])
+            try sesion.setCategory(.playback, mode: .voicePrompt, options: bajar)
         }
     }
 }
