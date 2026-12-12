@@ -36,6 +36,8 @@ final class Modelo: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
     /// Lo último que dijo el App Store. Se guarda para no perder el modo coche si la app
     /// arranca sola y sin cobertura.
+    /// Pantalla de bienvenida / Premium que toca enseñar al abrir (ver `Bienvenida`).
+    @Published var bienvenida: Bienvenida?
     @Published var premium: Bool {
         didSet {
             UserDefaults.standard.set(premium, forKey: "premium")

@@ -62,6 +62,10 @@ class Ajustes(contexto: Context) {
     var premium: Boolean
         get() = p.getBoolean("premium", false)
         set(v) = p.edit().putBoolean("premium", v).apply()
+    /** Última pantalla de bienvenida / Premium enseñada (ver `Bienvenida`). */
+    var bienvenidaMostrada: Int
+        get() = p.getInt("bienvenidaMostrada", 0)
+        set(v) = p.edit().putInt("bienvenidaMostrada", v).apply()
     var ultimaConsultaBase: Long
         get() = p.getLong("ultimaConsultaBase", 0)
         set(v) = p.edit().putLong("ultimaConsultaBase", v).apply()

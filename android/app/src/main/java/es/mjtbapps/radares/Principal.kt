@@ -68,6 +68,8 @@ class Principal : ComponentActivity() {
     private lateinit var tienda: Tienda
     private lateinit var ajustes: Ajustes
     private var tras: (() -> Unit)? = null
+    /** Pantalla de bienvenida / Premium abierta (0 = ninguna). */
+    private var bienvenida by mutableStateOf(0)
 
     private val pedir = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
         tras?.invoke(); tras = null
@@ -94,6 +96,12 @@ class Principal : ComponentActivity() {
                     }
                     Column(Modifier.fillMaxSize()) {
                         Box(Modifier.weight(1f)) { Contenido() }
+                        if (bienvenida != 0) {
+                            val ofertas by tienda.ofertas.collectAsState()
+                            PantallaBienvenida(bienvenida, ajustes.diasDePruebaRestantes, ofertas,
+                                comprar = { tienda.comprar(this@Principal, it); bienvenida = 0 },
+                                cerrar = { bienvenida = 0 })
+                        }
                         if (anuncios) Box(Modifier.navigationBarsPadding()) { BannerAnuncio() }
                     }
                 }
@@ -106,6 +114,13 @@ class Principal : ComponentActivity() {
         Actualizacion.comprobar(this)
         // Espera a que la tienda confirme si hay Premium antes de decidir el anuncio.
         window.decorView.postDelayed({
+            // Si toca explicar el Premium, esa vez sale eso en lugar del anuncio.
+            val etapa = if (Estado.pantalla.value.sola) 0 else Bienvenida.pendiente(ajustes)
+            if (etapa != 0) {
+                ajustes.bienvenidaMostrada = etapa
+                bienvenida = etapa
+                return@postDelayed
+            }
             Anuncios.alAbrir(this) {
                 // Sin Premium, con la app abierta por el usuario y sin ir rápido (igual que en el iPhone).
                 val e = Estado.pantalla.value

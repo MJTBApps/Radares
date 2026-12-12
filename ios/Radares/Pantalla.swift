@@ -56,6 +56,12 @@ struct Pantalla: View {
         .sheet(isPresented: $verPremium) {
             PantallaPremium().environmentObject(modelo).environmentObject(tienda)
         }
+        .sheet(item: $modelo.bienvenida) { etapa in
+            PantallaBienvenida(etapa: etapa, dias: modelo.diasDePruebaRestantes) {
+                // Espera a que se cierre esta hoja antes de abrir la de compra.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { verPremium = true }
+            }
+        }
     }
 
     // MARK: - Piezas

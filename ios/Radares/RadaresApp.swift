@@ -23,6 +23,13 @@ struct RadaresApp: App {
             Task { await actualizacion.comprobar() }
             // Espera a que la tienda confirme si hay Premium antes de decidir el anuncio.
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                // Si toca explicar el Premium, esa vez sale eso en lugar del anuncio.
+                if !modelo.arrancadaSola,
+                   let etapa = Bienvenida.pendiente(premium: modelo.premium, diasDePrueba: modelo.diasDePruebaRestantes) {
+                    etapa.marcarVista()
+                    modelo.bienvenida = etapa
+                    return
+                }
                 Anuncios.shared.alAbrir { [modelo] in
                     // Sin Premium, con la app abierta por el usuario y sin ir rápido.
                     !modelo.premium && !modelo.arrancadaSola && (modelo.kmh ?? 0) < 10
