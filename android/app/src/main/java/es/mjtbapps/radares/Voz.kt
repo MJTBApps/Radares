@@ -67,8 +67,28 @@ class Voz(private val contexto: Context) {
         // En Android Auto, además, va como indicación de navegación.
         pausar = true
         modo = if (enAndroidAuto) Salida.MULTIMEDIA else salida
-        val espera = abrir()
-        hilo.postDelayed({ siguiente() }, espera)
+        pedirFoco()
+        // Medio segundo para que la música se pause. Si sigue sonando (DEMUS y otras apps que no se
+        // dejan pausar), el aviso NO va por el canal de llamada del Bluetooth: el coche lo mezclaría
+        // todo en calidad de teléfono y la voz se oye fatal (Tesla). Va por multimedia, en alta
+        // calidad, y Android baja la música por debajo de la voz.
+        hilo.postDelayed({
+            if (modo == Salida.LLAMADA && audio.isMusicActive) {
+                modo = Salida.MULTIMEDIA
+                pedirFoco()
+            }
+            hilo.postDelayed({ siguiente() }, abrir())
+        }, 500)
+    }
+
+    private fun pedirFoco() {
+        foco?.let { audio.abandonAudioFocusRequest(it) }
+        // GAIN_TRANSIENT hace que la app de música se pause y siga sola al soltar el foco.
+        val f = AudioFocusRequest.Builder(
+            if (pausar) AudioManager.AUDIOFOCUS_GAIN_TRANSIENT else AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+            .setAudioAttributes(atributos).build()
+        foco = f
+        audio.requestAudioFocus(f)
     }
 
     private val atributos: AudioAttributes
@@ -78,21 +98,14 @@ class Voz(private val contexto: Context) {
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
             .build()
 
-    /** Pide el foco de audio (la música baja) y prepara la ruta. Devuelve la espera en ms. */
+    /** Prepara la ruta (el foco ya está pedido y la música ya ha tenido medio segundo). Devuelve la espera en ms. */
     private fun abrir(): Long {
-        // GAIN_TRANSIENT hace que la app de música se pause y siga sola al soltar el foco.
-        val f = AudioFocusRequest.Builder(
-            if (pausar) AudioManager.AUDIOFOCUS_GAIN_TRANSIENT else AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-            .setAudioAttributes(atributos).build()
-        foco = f
-        audio.requestAudioFocus(f)
         return when (modo) {
-            // Medio segundo para que la música esté ya parada cuando empieza a hablar.
-            Salida.MULTIMEDIA -> 500
+            Salida.MULTIMEDIA -> 100
             Salida.ALTAVOZ -> {
                 audio.mode = AudioManager.MODE_IN_COMMUNICATION
                 dispositivo(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
-                500
+                100
             }
             Salida.LLAMADA -> {
                 audio.mode = AudioManager.MODE_IN_COMMUNICATION
@@ -101,7 +114,7 @@ class Voz(private val contexto: Context) {
                     @Suppress("DEPRECATION") audio.isBluetoothScoOn = true
                 }
                 // El canal de llamadas del coche tarda en abrirse.
-                1_500
+                1_000
             }
         }
     }
