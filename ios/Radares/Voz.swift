@@ -114,8 +114,9 @@ final class Voz: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
         // Medio segundo como mínimo para que la música esté ya pausada cuando empieza a hablar.
         let espera = abrirSesion() ? (salida == .llamada && !enCarPlay ? 1.2 : 0.5) : 0.1
         DispatchQueue.main.asyncAfter(deadline: .now() + espera) {
-            self.bajarSiSigueSonando()
-            self.siguiente()
+            // Si hay que cambiar de canal (de llamada a multimedia) se espera a que el coche lo abra.
+            let cambio = self.bajarSiSigueSonando()
+            DispatchQueue.main.asyncAfter(deadline: .now() + (cambio ? 0.6 : 0)) { self.siguiente() }
         }
     }
 
@@ -123,13 +124,20 @@ final class Voz: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
     /// pausar: siguen sonando al mismo volumen y tapan el aviso (en CarPlay y por Bluetooth, como
     /// en el Tesla). Si después de pedir la pausa
     /// sigue sonando otra app, se pasa a bajarle el volumen mientras dura el aviso.
-    private func bajarSiSigueSonando() {
-        guard sesion.isOtherAudioPlaying else { return }
+    /// Por Bluetooth NO se usa el canal de llamada (HFP) en este caso: con música sonando a la vez
+    /// el coche lo mezcla todo en calidad de teléfono y la voz se oye fatal (Tesla). Se usa el canal
+    /// multimedia (A2DP), en alta calidad, con la música bajada por debajo de la voz.
+    /// Devuelve true si ha cambiado la sesión.
+    @discardableResult
+    private func bajarSiSigueSonando() -> Bool {
+        guard sesion.isOtherAudioPlaying else { return false }
         do {
-            try preparar(enCarPlay ? .multimedia : salida, respaldo: true)
+            try preparar(salida == .altavoz && !enCarPlay ? .altavoz : .multimedia, respaldo: true)
             try sesion.setActive(true)
+            return true
         } catch {
             alFallar?("No he podido bajar la música: \(error.localizedDescription)")
+            return false
         }
     }
 
